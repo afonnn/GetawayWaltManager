@@ -80,6 +80,68 @@ jobs:
           manifest.write_text(m.replace(old_data, new_data, 1))
           PY
 
+      - name: Capture raw OAuth token endpoint response
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt')
+          s = p.read_text()
+          old = '''        service.performTokenRequest(resp.createTokenExchangeRequest()) { token, error ->
+                      runOnUiThread {
+                          if (token != null) {
+                              accessToken = token.accessToken
+                              prefs.edit().putString("access", token.accessToken).putString("refresh", token.refreshToken).putString("client", clientId).apply()
+                              status = "Walt подключён"
+                              callMcp(JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()
+                                  .put("protocolVersion", "2025-03-26").put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name", "Walt Manager").put("version", "0.1.0"))))
+                              loadTools()
+                          } else status = "Ошибка получения токена: ${error?.errorDescription ?: "неизвестная ошибка"}"
+                      }
+                  }
+          '''
+          new = '''        val tokenRequest = resp.createTokenExchangeRequest()
+                  Thread {
+                      try {
+                          val form = FormBody.Builder()
+                              .add("grant_type", tokenRequest.grantType)
+                              .add("client_id", tokenRequest.clientId)
+                              .add("code", tokenRequest.authorizationCode ?: "")
+                              .add("redirect_uri", tokenRequest.redirectUri.toString())
+                          tokenRequest.codeVerifier?.let { form.add("code_verifier", it) }
+                          tokenRequest.additionalParameters.forEach { (key, value) -> form.add(key, value) }
+                          val request = Request.Builder()
+                              .url(tokenRequest.configuration.tokenEndpoint.toString())
+                              .post(form.build())
+                              .header("Accept", "application/json")
+                              .build()
+                          http.newCall(request).execute().use { response ->
+                              val raw = response.body?.string().orEmpty()
+                              if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${raw.take(1800)}")
+                              val tokenJson = try { JSONObject(raw) } catch (e: Exception) {
+                                  throw Exception("Сервер вернул невалидный JSON: ${raw.take(1800)}")
+                              }
+                              val newAccess = tokenJson.optString("access_token")
+                              if (newAccess.isBlank()) throw Exception("В ответе нет access_token: ${raw.take(1800)}")
+                              val refresh = tokenJson.optString("refresh_token").takeIf { it.isNotBlank() }
+                              runOnUiThread {
+                                  accessToken = newAccess
+                                  prefs.edit().putString("access", newAccess).putString("refresh", refresh).putString("client", clientId).apply()
+                                  status = "Walt подключён"
+                                  callMcp(JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()
+                                      .put("protocolVersion", "2025-03-26").put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name", "Walt Manager").put("version", "0.1.0"))))
+                                  loadTools()
+                              }
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread { busy = false; status = "Ошибка получения токена: ${e.message}"; output = e.message ?: "Ошибка" }
+                      }
+                  }.start()
+          '''
+          if old not in s:
+              raise SystemExit('OAuth token exchange block did not match; refusing to patch')
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: Inspect OAuth redirect configuration
         run: |
           grep -RniE 'redirect_uri|redirectUri|oauth|authorize|http://' WaltManager/app/src/main || true

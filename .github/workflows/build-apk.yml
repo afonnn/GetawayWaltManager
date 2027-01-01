@@ -26,6 +26,180 @@ jobs:
           echo '--- MainActivity source ---'
           sed -n '1,360p' WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt
 
+      - name: Build a usable Walt Manager interface
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt')
+          s = p.read_text()
+          new = r"""
+              @OptIn(ExperimentalMaterial3Api::class)
+              @Composable private fun Screen() {
+                  var query by remember { mutableStateOf("") }
+                  MaterialTheme(colorScheme = darkColorScheme()) {
+                      Scaffold(
+                          topBar = {
+                              TopAppBar(
+                                  title = {
+                                      Column {
+                                          Text("WALT MANAGER", style = MaterialTheme.typography.titleMedium)
+                                          Text("PERPETUALS CONTROL CENTER", style = MaterialTheme.typography.labelSmall,
+                                              color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                      }
+                                  }
+                              )
+                          }
+                      ) { pad ->
+                          LazyColumn(
+                              modifier = Modifier.fillMaxSize().padding(pad),
+                              contentPadding = PaddingValues(16.dp),
+                              verticalArrangement = Arrangement.spacedBy(14.dp)
+                          ) {
+                              item {
+                                  Card(Modifier.fillMaxWidth()) {
+                                      Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                          Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                              Column(Modifier.weight(1f)) {
+                                                  Text("Подключение", style = MaterialTheme.typography.titleLarge)
+                                                  Text(status, style = MaterialTheme.typography.bodySmall,
+                                                      color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                              }
+                                              Surface(shape = MaterialTheme.shapes.large,
+                                                  color = if (accessToken != null) MaterialTheme.colorScheme.primaryContainer
+                                                          else MaterialTheme.colorScheme.surfaceVariant) {
+                                                  Text(if (accessToken != null) "CONNECTED" else "OFFLINE",
+                                                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                      style = MaterialTheme.typography.labelSmall)
+                                              }
+                                          }
+                                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                              Button(onClick = { connect() }, enabled = !busy,
+                                                  modifier = Modifier.weight(1f)) {
+                                                  Text(if (busy) "Подождите…" else if (accessToken == null) "Подключить Walt" else "Переподключить")
+                                              }
+                                              OutlinedButton(onClick = { loadTools() },
+                                                  enabled = !busy && accessToken != null) { Text("Обновить") }
+                                          }
+                                          if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                      }
+                                  }
+                              }
+                              item {
+                                  Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                      Column(Modifier.weight(1f)) {
+                                          Text("Инструменты", style = MaterialTheme.typography.titleLarge)
+                                          Text("Доступные операции аккаунта Walt",
+                                              style = MaterialTheme.typography.bodySmall,
+                                              color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                      }
+                                      Surface(shape = MaterialTheme.shapes.medium,
+                                          color = MaterialTheme.colorScheme.secondaryContainer) {
+                                          Text("${tools.size}", Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                              style = MaterialTheme.typography.titleMedium)
+                                      }
+                                  }
+                              }
+                              if (tools.isNotEmpty()) {
+                                  item {
+                                      OutlinedTextField(value = query, onValueChange = { query = it },
+                                          modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                          label = { Text("Поиск инструмента") })
+                                  }
+                                  items(tools.filter { it.contains(query, ignoreCase = true) }) { tool ->
+                                      Card(onClick = { selectedTool = tool; argsText = "{}" },
+                                          modifier = Modifier.fillMaxWidth()) {
+                                          Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                              Column(Modifier.weight(1f)) {
+                                                  Text(tool, style = MaterialTheme.typography.titleSmall)
+                                                  Text(if (tool.startsWith("perps_prepare_")) "Подготовка операции · требует подтверждения"
+                                                      else if (tool.startsWith("perps_execute_")) "Исполнение операции"
+                                                      else "Запрос к Walt",
+                                                      style = MaterialTheme.typography.bodySmall,
+                                                      color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                              }
+                                              Text("ОТКРЫТЬ", style = MaterialTheme.typography.labelSmall,
+                                                  color = MaterialTheme.colorScheme.primary)
+                                          }
+                                      }
+                                  }
+                              } else {
+                                  item {
+                                      Card(Modifier.fillMaxWidth()) {
+                                          Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                              Text(if (accessToken == null) "Сначала подключите аккаунт Walt" else "Инструменты ещё не загружены",
+                                                  style = MaterialTheme.typography.titleMedium)
+                                              Text("После подключения здесь появится список доступных операций. Нажмите «Обновить», если список пуст.",
+                                                  style = MaterialTheme.typography.bodyMedium)
+                                          }
+                                      }
+                                  }
+                              }
+                              if (selectedTool.isNotBlank()) {
+                                  item {
+                                      Card(Modifier.fillMaxWidth()) {
+                                          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                              Text("Новая операция", style = MaterialTheme.typography.titleLarge)
+                                              Text(selectedTool, style = MaterialTheme.typography.bodySmall,
+                                                  color = MaterialTheme.colorScheme.primary)
+                                              Text("Параметры запроса (JSON)", style = MaterialTheme.typography.labelLarge)
+                                              OutlinedTextField(value = argsText, onValueChange = { argsText = it },
+                                                  modifier = Modifier.fillMaxWidth(), minLines = 4,
+                                                  placeholder = { Text("{ }") })
+                                              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                  Button(onClick = {
+                                                      try { runTool(selectedTool, JSONObject(argsText)); selectedTool = "" }
+                                                      catch (e: Exception) { status = "Неверный JSON: ${e.message}" }
+                                                  }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                                      Text("Отправить запрос")
+                                                  }
+                                                  OutlinedButton(onClick = { selectedTool = "" }) { Text("Закрыть") }
+                                              }
+                                          }
+                                      }
+                                  }
+                              }
+                              if (pending != null) {
+                                  item {
+                                      Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+                                          containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                                          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                              Text("ПОДТВЕРЖДЕНИЕ ДЕЙСТВИЯ", style = MaterialTheme.typography.titleMedium,
+                                                  color = MaterialTheme.colorScheme.onErrorContainer)
+                                              Text(pending?.optString("summary").orEmpty())
+                                              Text("Операция не будет выполнена без вашего подтверждения.",
+                                                  style = MaterialTheme.typography.bodySmall)
+                                              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                  Button(onClick = { executePending() }, enabled = !busy) { Text("Подтвердить") }
+                                                  OutlinedButton(onClick = { pending = null }) { Text("Отмена") }
+                                              }
+                                          }
+                                      }
+                                  }
+                              }
+                              if (output.isNotBlank()) {
+                                  item {
+                                      Card(Modifier.fillMaxWidth()) {
+                                          Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                              Text("Ответ сервера", style = MaterialTheme.typography.titleMedium)
+                                              Text(output, style = MaterialTheme.typography.bodySmall)
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          """
+          pattern = r'(?s)    @OptIn\(ExperimentalMaterial3Api::class\)\s+    @Composable private fun Screen\(\) \{.*?\n    \}\n\}'
+          replacement = new.strip() + "\n}"
+          updated, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit('Screen composable not found; refusing to patch')
+          p.write_text(updated)
+          PY
+
       - name: Align Java and Kotlin JVM targets
         run: |
           cat >> WaltManager/app/build.gradle.kts <<'EOF'

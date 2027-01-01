@@ -67,8 +67,8 @@ jobs:
 
           manifest = Path('WaltManager/app/src/main/AndroidManifest.xml')
           m = manifest.read_text()
-          old_filter = '<activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter>'
-          new_filter = '<activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter android:autoVerify="true">'
+          old_filter = '        <activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter>'
+          new_filter = '        <activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter android:autoVerify="true">'
           if old_filter not in m:
               raise SystemExit('Expected AppAuth redirect intent filter not found')
           m = m.replace(old_filter, new_filter, 1)

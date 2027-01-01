@@ -53,6 +53,10 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
 
+      - name: Inspect OAuth redirect configuration
+        run: |
+          grep -RniE 'redirect_uri|redirectUri|oauth|authorize|http://' WaltManager/app/src/main || true
+
       - name: Build APK
         run: gradle --project-dir WaltManager assembleDebug
 

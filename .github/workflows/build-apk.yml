@@ -392,6 +392,152 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Replace technical panel with live trading dashboard
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt')
+          s = p.read_text()
+          if 'import androidx.compose.ui.graphics.Color' not in s:
+              s = s.replace('import androidx.compose.ui.Modifier', 'import androidx.compose.ui.Modifier\n          import androidx.compose.ui.graphics.Color')
+          anchor = '    private var busy by mutableStateOf(false)\n'
+          additions = '''    private var balanceData by mutableStateOf("Нажмите «Обновить данные»")\n    private var positionsData by mutableStateOf("Данные ещё не загружены")\n    private var marketData by mutableStateOf("Данные ещё не загружены")\n    private var historyData by mutableStateOf("Данные ещё не загружены")\n'''
+          if 'private var balanceData' not in s:
+              if anchor not in s: raise SystemExit('State insertion anchor missing')
+              s = s.replace(anchor, anchor + additions, 1)
+          helper = r'''
+              private fun readDashboardTool(name: String, args: JSONObject, receive: (String) -> Unit) {
+                  val payload = JSONObject().put("jsonrpc", "2.0").put("id", System.currentTimeMillis())
+                      .put("method", "tools/call")
+                      .put("params", JSONObject().put("name", name).put("arguments", args))
+                  callMcp(payload) { result ->
+                      val content = result?.optJSONObject("result")?.optJSONArray("content")
+                      val raw = content?.optJSONObject(0)?.optString("text").orEmpty()
+                      receive(if (raw.isNotBlank()) {
+                          try { JSONObject(raw).toString(2) } catch (_: Exception) { raw }
+                      } else result?.toString(2) ?: "Нет ответа от Walt")
+                  }
+              }
+
+              private fun refreshDashboard() {
+                  if (accessToken.isNullOrBlank()) { status = "Сначала подключите Walt"; return }
+                  status = "Загружаю реальные данные аккаунта…"
+                  readDashboardTool("balance_get", JSONObject()) { balanceData = it }
+                  readDashboardTool("perps_list_positions", JSONObject().put("statuses", JSONArray().put("open"))) { positionsData = it }
+                  readDashboardTool("perps_market_overview", JSONObject()) { marketData = it }
+                  readDashboardTool("perps_trade_results", JSONObject().put("days", 7).put("tradesLimit", 20)) { historyData = it }
+              }
+          '''
+          if 'private fun refreshDashboard()' not in s:
+              insertion = '    private fun getJson(url: String): JSONObject {'
+              if insertion not in s: raise SystemExit('Helper insertion point missing')
+              s = s.replace(insertion, helper + '\n' + insertion, 1)
+          new_screen = r"""
+              @OptIn(ExperimentalMaterial3Api::class)
+              @Composable private fun Screen() {
+                  MaterialTheme(colorScheme = darkColorScheme(
+                      primary = Color(0xFFD6B86A), secondary = Color(0xFFB8BFC8),
+                      background = Color(0xFF101114), surface = Color(0xFF1A1C21),
+                      error = Color(0xFFB8323A)
+                  )) {
+                      Scaffold(containerColor = Color(0xFF101114), topBar = {
+                          TopAppBar(title = {
+                              Column {
+                                  Text("WALT MANAGER", color = Color(0xFFE4C878), style = MaterialTheme.typography.titleMedium)
+                                  Text("PERPETUALS TERMINAL", color = Color(0xFF9CA3AD), style = MaterialTheme.typography.labelSmall)
+                              }
+                          }, actions = {
+                              Text(if (accessToken != null) "● ONLINE" else "○ OFFLINE",
+                                  modifier = Modifier.padding(end = 14.dp),
+                                  color = if (accessToken != null) Color(0xFF76C99A) else Color(0xFFB8BFC8),
+                                  style = MaterialTheme.typography.labelSmall)
+                          })
+                      }) { pad ->
+                          LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(14.dp),
+                              verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                              item {
+                                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                                      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                          Text("АККАУНТ", color = Color(0xFFD6B86A), style = MaterialTheme.typography.labelLarge)
+                                          Text(status, color = Color(0xFFB8BFC8), style = MaterialTheme.typography.bodySmall)
+                                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                              Button(onClick = { connect() }, enabled = !busy && accessToken == null, modifier = Modifier.weight(1f)) { Text("Подключить Walt") }
+                                              OutlinedButton(onClick = { refreshDashboard() }, enabled = !busy && accessToken != null, modifier = Modifier.weight(1f)) { Text("Обновить данные") }
+                                          }
+                                          if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFD6B86A))
+                                      }
+                                  }
+                              }
+                              item { DataPanel("БАЛАНС И ДОСТУПНЫЕ СРЕДСТВА", balanceData, Color(0xFFD6B86A)) }
+                              item { DataPanel("ОТКРЫТЫЕ ПОЗИЦИИ", positionsData, Color(0xFFB8BFC8)) }
+                              item { DataPanel("РЫНОК · ТЕКУЩИЕ ЦЕНЫ", marketData, Color(0xFFD6B86A)) }
+                              item { DataPanel("ИСТОРИЯ СДЕЛОК · 7 ДНЕЙ", historyData, Color(0xFFB8323A)) }
+                              if (pending != null) {
+                                  item {
+                                      Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF35191D)), modifier = Modifier.fillMaxWidth()) {
+                                          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                              Text("ТРЕБУЕТСЯ ПОДТВЕРЖДЕНИЕ", color = Color(0xFFFF777F), style = MaterialTheme.typography.titleMedium)
+                                              Text(pending?.optString("summary").orEmpty())
+                                              Text("Без нажатия кнопки операция не исполнится.", style = MaterialTheme.typography.bodySmall)
+                                              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                  Button(onClick = { executePending() }, enabled = !busy) { Text("Подтвердить действие") }
+                                                  OutlinedButton(onClick = { pending = null }) { Text("Отмена") }
+                                              }
+                                          }
+                                      }
+                                  }
+                              }
+                              item {
+                                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                                      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                          Text("РЕЗУЛЬТАТ СЕРВЕРА", color = Color(0xFFD6B86A), style = MaterialTheme.typography.labelLarge)
+                                          Text(output.ifBlank { "Ответы Walt будут отображаться здесь." }, style = MaterialTheme.typography.bodySmall)
+                                      }
+                                  }
+                              }
+                              item {
+                                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                                      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                          Text("РАСШИРЕННЫЕ ИНСТРУМЕНТЫ", color = Color(0xFFB8BFC8), style = MaterialTheme.typography.labelLarge)
+                                          Text("Ручной вызов оставлен для диагностики. Основной экран использует готовые запросы Walt.", style = MaterialTheme.typography.bodySmall)
+                                          OutlinedButton(onClick = { loadTools() }, enabled = !busy && accessToken != null) { Text("Загрузить список инструментов") }
+                                          if (tools.isNotEmpty()) {
+                                              tools.filter { it.startsWith("perps_") }.take(20).forEach { tool ->
+                                                  TextButton(onClick = { selectedTool = tool; argsText = "{}" }) { Text(tool) }
+                                              }
+                                          }
+                                          if (selectedTool.isNotBlank()) {
+                                              Text(selectedTool, color = Color(0xFFD6B86A))
+                                              OutlinedTextField(value = argsText, onValueChange = { argsText = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("JSON") })
+                                              Button(onClick = {
+                                                  try { runTool(selectedTool, JSONObject(argsText)); selectedTool = "" }
+                                                  catch (e: Exception) { status = "Неверный JSON: " + e.message }
+                                              }, enabled = !busy) { Text("Запросить / подготовить") }
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+
+              @Composable private fun DataPanel(title: String, data: String, accent: Color) {
+                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text(title, color = accent, style = MaterialTheme.typography.labelLarge)
+                          Text(data, color = Color(0xFFE2E4E8), style = MaterialTheme.typography.bodySmall)
+                      }
+                  }
+              }
+          """
+          pattern = r'(?s)    @OptIn\(ExperimentalMaterial3Api::class\)\s+    @Composable private fun Screen\(\) \{.*?\n    \}\n\}'
+          updated, count = re.subn(pattern, new_screen.strip() + '\n}', s, count=1)
+          if count != 1: raise SystemExit('Could not replace Screen composable')
+          p.write_text(updated)
+          PY
+
       - name: Inspect OAuth redirect configuration
         run: |
           grep -RniE 'redirect_uri|redirectUri|oauth|authorize|http://' WaltManager/app/src/main || true

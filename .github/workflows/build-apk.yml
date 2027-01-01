@@ -40,8 +40,18 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Inspect failing Kotlin code
-        run: sed -n '125,145p' WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt
+      - name: Fix nullable JSON response fallback
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt')
+          s = p.read_text()
+          old = 'lastOrNull()?.let { JSONObject(it) }'
+          new = 'lastOrNull()?.let { JSONObject(it) } ?: JSONObject()'
+          if old not in s:
+              raise SystemExit('Expected nullable JSON expression not found; refusing unsafe patch')
+          p.write_text(s.replace(old, new, 1))
+          PY
 
       - name: Build APK
         run: gradle --project-dir WaltManager assembleDebug

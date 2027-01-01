@@ -23,14 +23,9 @@ jobs:
         run: |
           cat >> WaltManager/app/build.gradle.kts <<'EOF'
 
-          // Keep Java and Kotlin bytecode targets consistent for CI builds.
-          tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
-              sourceCompatibility = "21"
-              targetCompatibility = "21"
-          }
-
+          // Match the Android module's existing Java 8 compileOptions.
           tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-              kotlinOptions.jvmTarget = "21"
+              kotlinOptions.jvmTarget = "1.8"
           }
           EOF
 

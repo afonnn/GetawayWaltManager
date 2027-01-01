@@ -532,7 +532,7 @@ jobs:
                   }
               }
           """
-          pattern = r'(?s)\s*@OptIn\(ExperimentalMaterial3Api::class\)\s+@Composable private fun Screen\(\) \{.*?(?=\n\s*@Composable private fun DataPanel)'
+          pattern = r'(?s)\s*@OptIn\(ExperimentalMaterial3Api::class\)\s+@Composable private fun Screen\(\) \{.*?\n\s{8,}\}\n\}'
           updated, count = re.subn(pattern, new_screen.strip() + '\n', s, count=1)
           if count != 1: raise SystemExit('Could not replace Screen composable')
           p.write_text(updated)

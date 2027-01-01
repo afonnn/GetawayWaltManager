@@ -173,10 +173,10 @@ jobs:
               raise SystemExit('MCP response parser block not found in either nullable form; refusing patch')
 
           # Keep initialize -> initialized notification -> tools/list in protocol order.
-          old = '''                                  callMcp(JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()
+          old = '''                        callMcp(JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()
                                       .put("protocolVersion", "2025-03-26").put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name", "Walt Manager").put("version", "0.1.0"))))
                                   loadTools()'''
-          new = '''                                  val initialize = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()
+          new = '''                        val initialize = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()
                                       .put("protocolVersion", "2025-03-26").put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name", "Walt Manager").put("version", "0.1.0")))
                                   callMcp(initialize) { initialized ->
                                       if (initialized == null || initialized.has("error")) {

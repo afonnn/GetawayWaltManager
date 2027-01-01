@@ -67,11 +67,12 @@ jobs:
 
           manifest = Path('WaltManager/app/src/main/AndroidManifest.xml')
           m = manifest.read_text()
-          old_filter = '        <activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter>'
-          new_filter = '        <activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter android:autoVerify="true">'
-          if old_filter not in m:
-              raise SystemExit('Expected AppAuth redirect intent filter not found')
-          m = m.replace(old_filter, new_filter, 1)
+          activity_marker = 'android:name="net.openid.appauth.RedirectUriReceiverActivity"'
+          if activity_marker not in m:
+              raise SystemExit('AppAuth redirect receiver activity not found')
+          activity_index = m.index(activity_marker)
+          filter_index = m.index('<intent-filter>', activity_index)
+          m = m[:filter_index] + m[filter_index:].replace('<intent-filter>', '<intent-filter android:autoVerify="true">', 1)
           old_data = '<data android:scheme="waltmanager" android:host="oauth2redirect" />'
           new_data = '<data android:scheme="https" android:host="waltmanager-auth-getaway4.vercel.app" android:pathPrefix="/oauth2redirect" />'
           if old_data not in m:

@@ -158,7 +158,7 @@ jobs:
 
           # Parse normal JSON and MCP SSE streams (which commonly start with event:).
           old = '''                    val json = if (body.trimStart().startsWith("data:")) {
-                        body.lineSequence().filter { it.startsWith("data:") }.map { it.removePrefix("data:").trim() }.lastOrNull()?.let { JSONObject(it) } ?: JSONObject()
+                        body.lineSequence().filter { it.startsWith("data:") }.map { it.removePrefix("data:").trim() }.lastOrNull()?.let { JSONObject(it) }
                     } else JSONObject(body)'''
           already_fallback = '''                    val json = if (body.trimStart().startsWith("data:")) {
                         body.lineSequence().filter { it.startsWith("data:") }.map { it.removePrefix("data:").trim() }.lastOrNull()?.let { JSONObject(it) } ?: JSONObject()

@@ -204,16 +204,16 @@ jobs:
               raise SystemExit('Initialize/loadTools block not found; refusing patch')
           s = s.replace(old, new, 1)
 
-          # Show a useful empty/error state instead of silently leaving the tools area blank.
-          old = '''                            tools = (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optString("name") }
-                            status = "Walt подключён · инструментов: ${tools.size}"'''
-          new = '''                            tools = (0 until list.length()).mapNotNull { index ->
+          # Robustly normalize tool names regardless of source indentation.
+          import re
+          pattern = r'(?m)^\s*tools = \(0 until list\.length\(\)\)\.mapNotNull \{[^\n]*\}\s*\n\s*status = "Walt подключён · инструментов: \$\{tools\.size\}"'
+          replacement = '''                            tools = (0 until list.length()).mapNotNull { index ->
                                 list.optJSONObject(index)?.optString("name")?.takeIf { it.isNotBlank() }
                             }
                             status = if (tools.isEmpty()) "Сервер ответил, но список tools пуст. Проверьте ответ ниже." else "Walt подключён · инструментов: ${tools.size}"'''
-          if old not in s:
-              raise SystemExit('Tools extraction block not found; refusing patch')
-          s = s.replace(old, new, 1)
+          s, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit('Could not locate tools extraction using indentation-independent pattern')
 
           p.write_text(s)
           PY

@@ -192,7 +192,7 @@ jobs:
                   }
               }
           """
-          pattern = r'(?s)    @OptIn\(ExperimentalMaterial3Api::class\)\s+    @Composable private fun Screen\(\) \{.*?\n    \}\n\}'
+          pattern = r'(?s)\s*@OptIn\(ExperimentalMaterial3Api::class\)\s+@Composable private fun Screen\(\) \{.*?\n\s{4,}\}\n\}'
           replacement = new.strip() + "\n}"
           updated, count = re.subn(pattern, replacement, s, count=1)
           if count != 1:

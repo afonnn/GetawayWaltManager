@@ -53,15 +53,35 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
 
+      - name: Configure HTTPS OAuth App Link
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path('WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt')
+          s = source.read_text()
+          old = 'private const val REDIRECT = "waltmanager://oauth2redirect"'
+          new = 'private const val REDIRECT = "https://waltmanager-auth-getaway4.vercel.app/oauth2redirect/"'
+          if old not in s:
+              raise SystemExit('Expected old OAuth redirect not found; refusing unsafe patch')
+          source.write_text(s.replace(old, new, 1))
+
+          manifest = Path('WaltManager/app/src/main/AndroidManifest.xml')
+          m = manifest.read_text()
+          old_filter = '<activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter>'
+          new_filter = '<activity android:name="net.openid.appauth.RedirectUriReceiverActivity" android:exported="true">\\n            <intent-filter android:autoVerify="true">'
+          if old_filter not in m:
+              raise SystemExit('Expected AppAuth redirect intent filter not found')
+          m = m.replace(old_filter, new_filter, 1)
+          old_data = '<data android:scheme="waltmanager" android:host="oauth2redirect" />'
+          new_data = '<data android:scheme="https" android:host="waltmanager-auth-getaway4.vercel.app" android:pathPrefix="/oauth2redirect" />'
+          if old_data not in m:
+              raise SystemExit('Expected custom-scheme callback not found')
+          manifest.write_text(m.replace(old_data, new_data, 1))
+          PY
+
       - name: Inspect OAuth redirect configuration
         run: |
           grep -RniE 'redirect_uri|redirectUri|oauth|authorize|http://' WaltManager/app/src/main || true
-          echo '--- MAIN ACTIVITY ---'
-          sed -n '1,260p' WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt
-          echo '--- MANIFEST ---'
-          cat WaltManager/app/src/main/AndroidManifest.xml
-          echo '--- README ---'
-          cat WaltManager/README.md
 
       - name: Build APK
         run: gradle --project-dir WaltManager assembleDebug

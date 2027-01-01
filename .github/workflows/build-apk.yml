@@ -166,9 +166,11 @@ jobs:
           new = '''                    val dataLines = body.lineSequence().filter { it.trimStart().startsWith("data:") }
                         .map { it.trim().removePrefix("data:").trim() }.filter { it.isNotBlank() && it != "[DONE]" }.toList()
                     val json = if (dataLines.isNotEmpty()) JSONObject(dataLines.last()) else JSONObject(body)'''
-          if old not in s:
-              raise SystemExit('MCP response parser block not found; refusing patch')
-          s = s.replace(old, new, 1)
+          import re
+          pattern = r'(?s)val json = if \(body\.trimStart\(\)\.startsWith\("data:"\)\) \{.*?\} else JSONObject\(body\)'
+          s, count = re.subn(pattern, new.strip(), s, count=1)
+          if count != 1:
+              raise SystemExit('MCP response parser block not found in either nullable form; refusing patch')
 
           # Keep initialize -> initialized notification -> tools/list in protocol order.
           old = '''                                  callMcp(JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()

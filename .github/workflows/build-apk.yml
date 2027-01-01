@@ -452,7 +452,7 @@ jobs:
                   readDashboardTool("balance_get", JSONObject()) { balanceData = it }
                   readDashboardTool("perps_list_positions", JSONObject().put("statuses", JSONArray().put("open"))) { positionsData = it }
                   readDashboardTool("perps_market_overview", JSONObject()) { marketData = it; contractOptions = parseMarketContracts(it); if (contractOptions.isNotEmpty()) { selectedContractId = contractOptions.first().first; loadCandles(contractOptions.first().first, selectedInterval) } }
-                  readDashboardTool("perps_trade_results", JSONObject().put("days", 7).put("tradesLimit", 20)) { historyData = it }
+                  readDashboardTool("perps_trade_results", JSONObject().put("days", 30).put("tradesLimit", 30)) { historyData = it }
               }
           '''
           if 'private fun refreshDashboard()' not in s:
@@ -495,7 +495,7 @@ jobs:
                                       }
                                   }
                               }
-                              item { DataPanel("БАЛАНС И ДОСТУПНЫЕ СРЕДСТВА", balanceData, Color(0xFFD6B86A)) }
+                              item { BalancePanel(balanceData) }
                               item {
                                   CandleChartPanel(
                                       options = contractOptions,
@@ -506,9 +506,9 @@ jobs:
                                       onInterval = { value -> selectedInterval = value; selectedContractId?.let { loadCandles(it, value) } }
                                   )
                               }
-                              item { DataPanel("ОТКРЫТЫЕ ПОЗИЦИИ", positionsData, Color(0xFFB8BFC8)) }
+                              item { PositionsPanel(positionsData, marketData) }
                               item { DataPanel("РЫНОК · ТЕКУЩИЕ ЦЕНЫ", marketData, Color(0xFFD6B86A)) }
-                              item { DataPanel("ИСТОРИЯ СДЕЛОК · 7 ДНЕЙ", historyData, Color(0xFFB8323A)) }
+                              item { HistoryPanel(historyData) }
                               if (pending != null) {
                                   item {
                                       Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF35191D)), modifier = Modifier.fillMaxWidth()) {
@@ -617,6 +617,82 @@ jobs:
                           }
                           Text(if (candles.length() > 1) "Свечи Walt · без объёма" else "Выберите рынок и загрузите свечи после подключения.",
                               color = Color(0xFF9CA3AD), style = MaterialTheme.typography.bodySmall)
+                      }
+                  }
+              }
+
+
+              @Composable private fun BalancePanel(data: String) {
+                  val accounts = remember(data) { try { JSONObject(data).optJSONArray("accounts") ?: JSONArray() } catch (_: Exception) { JSONArray() } }
+                  val usdt = (0 until accounts.length()).mapNotNull { accounts.optJSONObject(it) }.firstOrNull { it.optString("currency") == "USDT" }?.optString("balance_available") ?: "—"
+                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                          Text("ДОСТУПНЫЙ БАЛАНС", color = Color(0xFFD6B86A), style = MaterialTheme.typography.labelLarge)
+                          Text(usdt + " USDT", color = Color(0xFFE8D49A), style = MaterialTheme.typography.headlineMedium)
+                          Text("Средства торгового аккаунта Walt", color = Color(0xFF9CA3AD), style = MaterialTheme.typography.bodySmall)
+                      }
+                  }
+              }
+
+              @Composable private fun PositionsPanel(data: String, marketData: String) {
+                  val positions = remember(data) { try { JSONObject(data).optJSONArray("positions") ?: JSONArray() } catch (_: Exception) { JSONArray() } }
+                  val markets = remember(marketData) { try { JSONObject(marketData).optJSONArray("markets") ?: JSONArray() } catch (_: Exception) { JSONArray() } }
+                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                          Text("ОТКРЫТЫЕ ПОЗИЦИИ", color = Color(0xFFB8BFC8), style = MaterialTheme.typography.labelLarge)
+                          if (positions.length() == 0) Text("Сейчас открытых позиций нет.", color = Color(0xFF9CA3AD))
+                          else for (i in 0 until positions.length()) {
+                              val p = positions.optJSONObject(i) ?: continue
+                              val id = p.optInt("contract_id", -1)
+                              val market = (0 until markets.length()).mapNotNull { markets.optJSONObject(it) }.firstOrNull { it.optInt("contract_id", -2) == id }
+                              val ticker = market?.optString("ticker") ?: ("Контракт " + id)
+                              val rate = market?.optString("rate")?.toDoubleOrNull()
+                              val entry = p.optString("avg_entry_price").toDoubleOrNull()
+                              val size = p.optString("value_base").toDoubleOrNull()
+                              val side = p.optString("side")
+                              val pnl = if (rate != null && entry != null && size != null) (if (side == "short") entry - rate else rate - entry) * size else null
+                              Divider(color = Color(0xFF34373D))
+                              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                  Column(Modifier.weight(1f)) {
+                                      Text(ticker + " · " + side.uppercase(), color = if (side == "short") Color(0xFFE27A80) else Color(0xFF78C99B))
+                                      Text("Вход: " + p.optString("avg_entry_price") + " · Объём: " + p.optString("value_base"), color = Color(0xFFB8BFC8), style = MaterialTheme.typography.bodySmall)
+                                      Text("Плечо: " + p.optString("leverage") + "x · Ликвидация: " + p.optString("liquidation_price"), color = Color(0xFF9CA3AD), style = MaterialTheme.typography.bodySmall)
+                                  }
+                                  Text(pnl?.let { String.format(java.util.Locale.US, "%+.4f USDT", it) } ?: "PnL —",
+                                      color = if ((pnl ?: 0.0) >= 0) Color(0xFF78C99B) else Color(0xFFE27A80))
+                              }
+                          }
+                      }
+                  }
+              }
+
+              @Composable private fun HistoryPanel(data: String) {
+                  val root = remember(data) { try { JSONObject(data) } catch (_: Exception) { JSONObject() } }
+                  val totals = root.optJSONObject("totals") ?: JSONObject()
+                  val trades = root.optJSONArray("trades") ?: JSONArray()
+                  val result = totals.optString("result_after_fees_and_funding", "—").toDoubleOrNull()
+                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                          Text("РЕЗУЛЬТАТ СДЕЛОК · 30 ДНЕЙ", color = Color(0xFFD6B86A), style = MaterialTheme.typography.labelLarge)
+                          Text(result?.let { String.format(java.util.Locale.US, "%+.4f USDT", it) } ?: "Нет данных",
+                              color = if ((result ?: 0.0) >= 0) Color(0xFF78C99B) else Color(0xFFE27A80), style = MaterialTheme.typography.headlineMedium)
+                          Text(totals.optString("closed_trades", "0") + " закрытых · " + totals.optString("in_profit_after_close_fee", "0") + " в плюс · " + totals.optString("at_loss_after_close_fee", "0") + " в минус",
+                              color = Color(0xFFB8BFC8), style = MaterialTheme.typography.bodySmall)
+                          Text("До расходов: " + totals.optString("result_before_fees", "—") + " · Комиссии: " + totals.optString("fees", "—") + " · Funding: " + totals.optString("funding", "—"),
+                              color = Color(0xFF9CA3AD), style = MaterialTheme.typography.bodySmall)
+                          Divider(color = Color(0xFF34373D))
+                          for (i in 0 until trades.length()) {
+                              val trade = trades.optJSONObject(i) ?: continue
+                              val pnl = trade.optString("result_after_close_fee").toDoubleOrNull()
+                              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                  Column(Modifier.weight(1f)) {
+                                      Text(trade.optString("ticker") + " · " + trade.optString("side").uppercase(), color = Color(0xFFE2E4E8), style = MaterialTheme.typography.bodyMedium)
+                                      Text(trade.optString("closed_by").replace('_', ' ') + " · " + trade.optString("closed_at").take(16).replace('T', ' '), color = Color(0xFF9CA3AD), style = MaterialTheme.typography.labelSmall)
+                                  }
+                                  Text(pnl?.let { String.format(java.util.Locale.US, "%+.4f", it) } ?: "—",
+                                      color = if ((pnl ?: 0.0) >= 0) Color(0xFF78C99B) else Color(0xFFE27A80))
+                              }
+                          }
                       }
                   }
               }

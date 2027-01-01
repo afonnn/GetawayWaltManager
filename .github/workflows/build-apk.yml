@@ -19,6 +19,13 @@ jobs:
       - name: Extract project
         run: unzip WaltManager-source.zip -d .
 
+      - name: Inspect MCP tools parsing and UI
+        run: |
+          echo '--- MCP methods and UI references ---'
+          grep -n -E 'loadTools|tools/list|tools|Tool|tool|output =|LazyColumn|items\(' WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt || true
+          echo '--- MainActivity source ---'
+          sed -n '1,360p' WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt
+
       - name: Align Java and Kotlin JVM targets
         run: |
           cat >> WaltManager/app/build.gradle.kts <<'EOF'

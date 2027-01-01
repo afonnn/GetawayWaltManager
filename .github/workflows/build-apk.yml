@@ -40,6 +40,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Inspect failing Kotlin code
+        run: sed -n '125,145p' WaltManager/app/src/main/java/com/example/waltmanager/MainActivity.kt
+
       - name: Build APK
         run: gradle --project-dir WaltManager assembleDebug
 

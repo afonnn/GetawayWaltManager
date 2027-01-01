@@ -19,6 +19,21 @@ jobs:
       - name: Extract project
         run: unzip WaltManager-source.zip -d .
 
+      - name: Align Java and Kotlin JVM targets
+        run: |
+          cat >> WaltManager/app/build.gradle.kts <<'EOF'
+
+          // Keep Java and Kotlin bytecode targets consistent for CI builds.
+          tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
+              sourceCompatibility = "21"
+              targetCompatibility = "21"
+          }
+
+          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+              kotlinOptions.jvmTarget = "21"
+          }
+          EOF
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:

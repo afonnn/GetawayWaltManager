@@ -160,6 +160,9 @@ jobs:
           old = '''                    val json = if (body.trimStart().startsWith("data:")) {
                         body.lineSequence().filter { it.startsWith("data:") }.map { it.removePrefix("data:").trim() }.lastOrNull()?.let { JSONObject(it) } ?: JSONObject()
                     } else JSONObject(body)'''
+          already_fallback = '''                    val json = if (body.trimStart().startsWith("data:")) {
+                        body.lineSequence().filter { it.startsWith("data:") }.map { it.removePrefix("data:").trim() }.lastOrNull()?.let { JSONObject(it) } ?: JSONObject()
+                    } else JSONObject(body)'''
           new = '''                    val dataLines = body.lineSequence().filter { it.trimStart().startsWith("data:") }
                         .map { it.trim().removePrefix("data:").trim() }.filter { it.isNotBlank() && it != "[DONE]" }.toList()
                     val json = if (dataLines.isNotEmpty()) JSONObject(dataLines.last()) else JSONObject(body)'''

@@ -192,11 +192,11 @@ jobs:
                   }
               }
           """
-          pattern = r'(?s)    @OptIn\(ExperimentalMaterial3Api::class\)\s+    @Composable private fun Screen\(\) \{.*?\n    \}\n\}'
-          replacement = new.strip() + "\n}"
-          updated, count = re.subn(pattern, replacement, s, count=1)
-          if count != 1:
-              raise SystemExit('Screen composable not found; refusing to patch')
+          start = s.find('@OptIn(ExperimentalMaterial3Api::class)')
+          end = s.rfind('}')
+          if start < 0 or end <= start:
+              raise SystemExit('Screen/class boundaries not found')
+          updated = s[:start] + new_screen.strip() + '\n}' + s[end + 1:]
           p.write_text(updated)
           PY
 

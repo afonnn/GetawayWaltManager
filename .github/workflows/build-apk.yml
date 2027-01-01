@@ -401,8 +401,10 @@ jobs:
           s = p.read_text()
           if 'import androidx.compose.ui.graphics.Color' not in s:
               s = s.replace('import androidx.compose.ui.Modifier', 'import androidx.compose.ui.Modifier\n          import androidx.compose.ui.graphics.Color')
+          if 'import androidx.compose.foundation.Canvas' not in s:
+              s = s.replace('import androidx.compose.foundation.layout.*', 'import androidx.compose.foundation.layout.*\n          import androidx.compose.foundation.Canvas\n          import androidx.compose.ui.geometry.Offset')
           anchor = '    private var busy by mutableStateOf(false)\n'
-          additions = '''    private var balanceData by mutableStateOf("Нажмите «Обновить данные»")\n    private var positionsData by mutableStateOf("Данные ещё не загружены")\n    private var marketData by mutableStateOf("Данные ещё не загружены")\n    private var historyData by mutableStateOf("Данные ещё не загружены")\n'''
+          additions = '''    private var balanceData by mutableStateOf("Нажмите «Обновить данные»")\n    private var positionsData by mutableStateOf("Данные ещё не загружены")\n    private var marketData by mutableStateOf("Данные ещё не загружены")\n    private var historyData by mutableStateOf("Данные ещё не загружены")\n    private var candleData by mutableStateOf("{}")\n    private var contractOptions by mutableStateOf(listOf<Pair<Int, String>>())\n    private var selectedContractId by mutableStateOf<Int?>(null)\n    private var selectedInterval by mutableStateOf("1h")\n'''
           if 'private var balanceData' not in s:
               if anchor not in s: raise SystemExit('State insertion anchor missing')
               s = s.replace(anchor, anchor + additions, 1)
@@ -420,12 +422,36 @@ jobs:
                   }
               }
 
+
+              private fun parseMarketContracts(raw: String): List<Pair<Int, String>> {
+                  val found = mutableListOf<Pair<Int, String>>()
+                  fun walk(value: Any?) {
+                      when (value) {
+                          is JSONObject -> {
+                              val id = value.optInt("contract_id", -1)
+                              val ticker = value.optString("ticker", value.optString("base_asset", ""))
+                              if (id >= 0 && ticker.isNotBlank()) found.add(id to ticker)
+                              val keys = value.keys()
+                              while (keys.hasNext()) walk(value.opt(keys.next()))
+                          }
+                          is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))
+                      }
+                  }
+                  try { walk(JSONObject(raw)) } catch (_: Exception) { }
+                  return found.distinctBy { it.first }.take(12)
+              }
+
+              private fun loadCandles(contractId: Int, interval: String) {
+                  readDashboardTool("perps_candles", JSONObject().put("contractId", contractId)
+                      .put("interval", interval).put("limit", 60)) { candleData = it }
+              }
+
               private fun refreshDashboard() {
                   if (accessToken.isNullOrBlank()) { status = "Сначала подключите Walt"; return }
                   status = "Загружаю реальные данные аккаунта…"
                   readDashboardTool("balance_get", JSONObject()) { balanceData = it }
                   readDashboardTool("perps_list_positions", JSONObject().put("statuses", JSONArray().put("open"))) { positionsData = it }
-                  readDashboardTool("perps_market_overview", JSONObject()) { marketData = it }
+                  readDashboardTool("perps_market_overview", JSONObject()) { marketData = it; contractOptions = parseMarketContracts(it); if (contractOptions.isNotEmpty()) { selectedContractId = contractOptions.first().first; loadCandles(contractOptions.first().first, selectedInterval) } }
                   readDashboardTool("perps_trade_results", JSONObject().put("days", 7).put("tradesLimit", 20)) { historyData = it }
               }
           '''
@@ -470,6 +496,16 @@ jobs:
                                   }
                               }
                               item { DataPanel("БАЛАНС И ДОСТУПНЫЕ СРЕДСТВА", balanceData, Color(0xFFD6B86A)) }
+                              item {
+                                  CandleChartPanel(
+                                      options = contractOptions,
+                                      selectedId = selectedContractId,
+                                      interval = selectedInterval,
+                                      data = candleData,
+                                      onSelect = { id -> selectedContractId = id; loadCandles(id, selectedInterval) },
+                                      onInterval = { value -> selectedInterval = value; selectedContractId?.let { loadCandles(it, value) } }
+                                  )
+                              }
                               item { DataPanel("ОТКРЫТЫЕ ПОЗИЦИИ", positionsData, Color(0xFFB8BFC8)) }
                               item { DataPanel("РЫНОК · ТЕКУЩИЕ ЦЕНЫ", marketData, Color(0xFFD6B86A)) }
                               item { DataPanel("ИСТОРИЯ СДЕЛОК · 7 ДНЕЙ", historyData, Color(0xFFB8323A)) }
@@ -519,6 +555,68 @@ jobs:
                                   }
                               }
                           }
+                      }
+                  }
+              }
+
+
+
+              @Composable private fun CandleChartPanel(
+                  options: List<Pair<Int, String>>,
+                  selectedId: Int?,
+                  interval: String,
+                  data: String,
+                  onSelect: (Int) -> Unit,
+                  onInterval: (String) -> Unit
+              ) {
+                  val candles = remember(data) {
+                      try { JSONObject(data).optJSONArray("candles") ?: JSONArray() } catch (_: Exception) { JSONArray() }
+                  }
+                  Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1C21)), modifier = Modifier.fillMaxWidth()) {
+                      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                          Text("ГРАФИК · СВЕЧИ", color = Color(0xFFD6B86A), style = MaterialTheme.typography.labelLarge)
+                          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                              options.take(6).forEach { option ->
+                                  TextButton(onClick = { onSelect(option.first) }) {
+                                      Text(option.second, color = if (selectedId == option.first) Color(0xFFE4C878) else Color(0xFFB8BFC8))
+                                  }
+                              }
+                          }
+                          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                              listOf("1m", "5m", "15m", "1h", "4h", "1d").forEach { frame ->
+                                  TextButton(onClick = { onInterval(frame) }) {
+                                      Text(frame, color = if (interval == frame) Color(0xFFD6B86A) else Color(0xFF9CA3AD))
+                                  }
+                              }
+                          }
+                          Canvas(Modifier.fillMaxWidth().height(210.dp)) {
+                              if (candles.length() > 1) {
+                                  var low = Double.MAX_VALUE
+                                  var high = -Double.MAX_VALUE
+                                  for (i in 0 until candles.length()) {
+                                      val item = candles.optJSONObject(i) ?: continue
+                                      low = minOf(low, item.optDouble("l", Double.NaN))
+                                      high = maxOf(high, item.optDouble("h", Double.NaN))
+                                  }
+                                  val range = (high - low).takeIf { it > 0.0 } ?: 1.0
+                                  val step = size.width / candles.length().toFloat()
+                                  for (i in 0 until candles.length()) {
+                                      val item = candles.optJSONObject(i) ?: continue
+                                      val o = item.optDouble("o", Double.NaN)
+                                      val h = item.optDouble("h", Double.NaN)
+                                      val l = item.optDouble("l", Double.NaN)
+                                      val close = item.optDouble("c", Double.NaN)
+                                      if (!o.isFinite() || !h.isFinite() || !l.isFinite() || !close.isFinite()) continue
+                                      fun y(v: Double) = ((high - v) / range * size.height).toFloat()
+                                      val x = (i + 0.5f) * step
+                                      val color = if (close >= o) Color(0xFF76C99A) else Color(0xFFB8323A)
+                                      drawLine(color, Offset(x, y(h)), Offset(x, y(l)), strokeWidth = 2f)
+                                      drawLine(color, Offset(x, y(o)), Offset(x, y(close)), strokeWidth = maxOf(3f, step * 0.62f))
+                                  }
+                              }
+                          }
+                          Text(if (candles.length() > 1) "Свечи Walt · без объёма" else "Выберите рынок и загрузите свечи после подключения.",
+                              color = Color(0xFF9CA3AD), style = MaterialTheme.typography.bodySmall)
                       }
                   }
               }
